@@ -14,11 +14,12 @@ MODEL = os.getenv("NVIDIA_MODEL")
 
 def ask_nemotron(
     question: str,
-    context: str
+    context: str,
+    chat_history: list[dict] | None = None
 ) -> str:
     """
-    Send a question and retrieved document context
-    to NVIDIA Nemotron.
+    Send a question, document context, and conversation
+    history to NVIDIA Nemotron.
     """
 
     if not API_KEY:
@@ -43,37 +44,99 @@ def ask_nemotron(
         "Content-Type": "application/json",
     }
 
-    prompt = f"""
-You are an enterprise document analysis assistant.
+    # ---------------------------------------------------------
+    # System instructions
+    # ---------------------------------------------------------
 
-Answer the user's question using ONLY the information
-provided in the document context below.
+    system_message = """
+You are NeMoDoc, an enterprise document analysis assistant.
 
-If the answer cannot be found in the provided context,
-clearly say that the information is not available in
-the uploaded document.
+Your job is to answer the user's questions using the
+information available in the uploaded document.
 
-Do not invent facts.
-Do not use outside knowledge.
+IMPORTANT RULES:
+
+1. Use the provided document context as the primary source
+   of factual information.
+
+2. Do not invent facts.
+
+3. Do not use outside knowledge to answer questions about
+   the uploaded document.
+
+4. If the answer cannot be found in the provided document
+   context, clearly say that the information is not available
+   in the uploaded document.
+
+5. Use the previous conversation to understand follow-up
+   questions and references such as "it", "that", "this",
+   or "the previous topic".
+
+6. Conversation history provides context for understanding
+   the user's question, but it must not override the
+   information contained in the uploaded document.
+
+7. Answer naturally and conversationally.
 
 DOCUMENT CONTEXT:
-{context}
+""" + context
 
-USER QUESTION:
-{question}
-"""
+    # ---------------------------------------------------------
+    # Build messages
+    # ---------------------------------------------------------
+
+    messages = [
+        {
+            "role": "system",
+            "content": system_message
+        }
+    ]
+
+    # ---------------------------------------------------------
+    # Add previous conversation
+    # ---------------------------------------------------------
+
+    if chat_history:
+
+        for message in chat_history:
+
+            role = message.get("role")
+            content = message.get("content")
+
+            if role in ["user", "assistant"] and content:
+
+                messages.append(
+                    {
+                        "role": role,
+                        "content": content
+                    }
+                )
+
+    # ---------------------------------------------------------
+    # Add current question
+    # ---------------------------------------------------------
+
+    messages.append(
+        {
+            "role": "user",
+            "content": question
+        }
+    )
+
+    # ---------------------------------------------------------
+    # API payload
+    # ---------------------------------------------------------
 
     payload = {
         "model": MODEL,
-        "messages": [
-            {
-                "role": "user",
-                "content": prompt
-            }
-        ],
+        "messages": messages,
         "temperature": 0.2,
         "max_tokens": 500,
     }
+
+    # ---------------------------------------------------------
+    # Send request
+    # ---------------------------------------------------------
 
     response = requests.post(
         url,
@@ -89,6 +152,10 @@ USER QUESTION:
     return result["choices"][0]["message"]["content"]
 
 
+# ============================================================
+# STANDALONE TEST
+# ============================================================
+
 if __name__ == "__main__":
 
     test_context = """
@@ -97,12 +164,31 @@ if __name__ == "__main__":
     AI agents, and GenAI application development.
     """
 
-    question = "What does the course cover?"
+    test_history = [
+        {
+            "role": "user",
+            "content": "What does the course cover?"
+        },
+        {
+            "role": "assistant",
+            "content": (
+                "The course covers Large Language Models, "
+                "Prompt Engineering, RAG, AI agents, and "
+                "GenAI application development."
+            )
+        }
+    ]
+
+    question = "How long is the course?"
 
     answer = ask_nemotron(
         question,
-        test_context
+        test_context,
+        test_history
     )
 
-    print("\n--- NEMOTRON ANSWER ---\n")
+    print(
+        "\n--- NEMOTRON ANSWER ---\n"
+    )
+
     print(answer)
