@@ -48,29 +48,20 @@ def build_chat_history(
 
 def render_chat_input(
     chat_manager: ChatManager,
-    retriever,
+    retrievers: dict[str, object],
     ask_nemotron,
 ) -> None:
     """
     Render the chat input and process new questions.
 
-    The function handles:
+    Multiple retrievers can be supplied.
 
-    User question
-        ↓
-    Document retrieval
-        ↓
-    Conversation history
-        ↓
-    Nemotron
-        ↓
-    Save conversation
-        ↓
-    Display answer
+    Each retriever represents one document attached
+    to the active chat.
     """
 
     question = st.chat_input(
-        "Ask something about your document..."
+        "Ask something about your documents..."
     )
 
     if not question:
@@ -86,6 +77,7 @@ def render_chat_input(
     )
 
     if history is None:
+
         st.error(
             "No active conversation is available."
         )
@@ -93,7 +85,7 @@ def render_chat_input(
         return
 
     # --------------------------------------------------------
-    # Display the user's message immediately.
+    # Display user message immediately.
     # --------------------------------------------------------
 
     with st.chat_message("user"):
@@ -102,26 +94,69 @@ def render_chat_input(
 
     try:
 
-        # ----------------------------------------------------
-        # Retrieve relevant document chunks.
-        # ----------------------------------------------------
+        # ====================================================
+        # DOCUMENT RETRIEVAL
+        # ====================================================
 
-        with st.spinner(
-            "Searching the document..."
-        ):
+        all_results = []
 
-            results = retriever.retrieve(
-                question,
-                top_k=3,
+        if not retrievers:
+
+            st.warning(
+                "No documents are attached to this chat."
             )
 
-        # ----------------------------------------------------
-        # Build document context.
-        # ----------------------------------------------------
+            return
+
+        with st.spinner(
+            "Searching your documents..."
+        ):
+
+            for document_id, retriever in (
+                retrievers.items()
+            ):
+
+                results = retriever.retrieve(
+                    question,
+                    top_k=3,
+                )
+
+                # --------------------------------------------
+                # Attach document ID to each source.
+                # --------------------------------------------
+
+                for result in results:
+
+                    result_with_document = {
+                        **result,
+                        "document_id": document_id,
+                    }
+
+                    all_results.append(
+                        result_with_document
+                    )
+
+        # ====================================================
+        # SORT RESULTS
+        # ====================================================
+
+        all_results.sort(
+            key=lambda result: result["score"],
+            reverse=True,
+        )
+
+        # Keep the strongest results across
+        # all attached documents.
+
+        all_results = all_results[:6]
+
+        # ====================================================
+        # BUILD CONTEXT
+        # ====================================================
 
         context_parts = []
 
-        for result in results:
+        for result in all_results:
 
             context_parts.append(
                 result["chunk"]
@@ -131,20 +166,17 @@ def render_chat_input(
             context_parts
         )
 
-        # ----------------------------------------------------
-        # Get previous conversation.
-        #
-        # The current question is intentionally NOT included
-        # here because ask_nemotron() adds it separately.
-        # ----------------------------------------------------
+        # ====================================================
+        # CONVERSATION HISTORY
+        # ====================================================
 
         chat_history = (
             history.get_llm_history()
         )
 
-        # ----------------------------------------------------
-        # Generate answer.
-        # ----------------------------------------------------
+        # ====================================================
+        # GENERATE ANSWER
+        # ====================================================
 
         with st.spinner(
             "Thinking..."
@@ -156,26 +188,26 @@ def render_chat_input(
                 chat_history=chat_history,
             )
 
-        # ----------------------------------------------------
-        # Save user message.
-        # ----------------------------------------------------
+        # ====================================================
+        # SAVE USER MESSAGE
+        # ====================================================
 
         history.add_user_message(
             question
         )
 
-        # ----------------------------------------------------
-        # Save assistant response.
-        # ----------------------------------------------------
+        # ====================================================
+        # SAVE ASSISTANT MESSAGE
+        # ====================================================
 
         history.add_assistant_message(
             content=answer,
-            sources=results,
+            sources=all_results,
         )
 
-        # ----------------------------------------------------
-        # Display assistant response.
-        # ----------------------------------------------------
+        # ====================================================
+        # DISPLAY ASSISTANT RESPONSE
+        # ====================================================
 
         with st.chat_message(
             "assistant"
@@ -183,10 +215,10 @@ def render_chat_input(
 
             st.markdown(answer)
 
-            if results:
+            if all_results:
 
                 render_message_sources(
-                    results
+                    all_results
                 )
 
     except Exception as error:

@@ -1,12 +1,12 @@
 from pathlib import Path
-import hashlib
 
 import streamlit as st
 
-from src.retriever import Retriever
 from src.llm import ask_nemotron
 
 from src.chat.manager import ChatManager
+
+from src.documents.manager import DocumentManager
 
 from src.ui.styles import apply_neomodoc_styles
 from src.ui.sidebar import render_sidebar
@@ -42,78 +42,113 @@ apply_neomodoc_styles()
 # ============================================================
 
 if "chat_manager" not in st.session_state:
-    st.session_state.chat_manager = ChatManager()
+
+    st.session_state.chat_manager = (
+        ChatManager()
+    )
 
 
-# ------------------------------------------------------------
-# DOCUMENT REGISTRY
-#
-# Stores processed documents independently from chats.
-#
-# document_id
-#     ↓
-# {
-#     "retriever": Retriever,
-#     "name": filename,
-#     "info": document_info
-# }
-#
-# This allows different chats to use different documents.
-# ------------------------------------------------------------
+if "document_manager" not in st.session_state:
 
-if "document_registry" not in st.session_state:
-    st.session_state.document_registry = {}
+    st.session_state.document_manager = (
+        DocumentManager()
+    )
+
+
+# ============================================================
+# MANAGERS
+# ============================================================
+
+chat_manager = (
+    st.session_state.chat_manager
+)
+
+document_manager = (
+    st.session_state.document_manager
+)
 
 
 # ============================================================
 # CHAT INITIALIZATION
 # ============================================================
 
-chat_manager = st.session_state.chat_manager
-
 chat_manager.ensure_chat()
 
-active_chat = chat_manager.get_active_chat()
+active_chat = (
+    chat_manager.get_active_chat()
+)
 
 
 # ============================================================
-# CURRENT DOCUMENT
+# CURRENT DOCUMENTS
 # ============================================================
 
-current_document_id = None
-current_retriever = None
-current_document_name = None
-current_document_info = None
+current_documents = []
+
+current_retrievers = {}
 
 
-if active_chat is not None and active_chat.document_ids:
+if active_chat is not None:
 
-    # --------------------------------------------------------
-    # v0.4 supports one document per chat.
-    #
-    # v0.6 can extend this to multiple documents.
-    # --------------------------------------------------------
+    for document_id in (
+        active_chat.document_ids
+    ):
 
-    current_document_id = active_chat.document_ids[0]
-
-    document = (
-        st.session_state.document_registry.get(
-            current_document_id
+        document = (
+            document_manager.get_document(
+                document_id
+            )
         )
-    )
 
-    if document is not None:
+        retriever = (
+            document_manager.get_retriever(
+                document_id
+            )
+        )
 
-        current_retriever = document["retriever"]
+        if document is not None:
 
-        current_document_name = document["name"]
+            current_documents.append(
+                document
+            )
 
-        current_document_info = document["info"]
+        if retriever is not None:
+
+            current_retrievers[
+                document_id
+            ] = retriever
 
 
 # ============================================================
 # SIDEBAR
 # ============================================================
+
+# v0.6 temporarily continues using the existing
+# sidebar interface.
+
+current_document_name = None
+current_document_info = None
+
+
+if current_documents:
+
+    first_document = (
+        current_documents[0]
+    )
+
+    current_document_name = (
+        first_document.filename
+    )
+
+    current_document_info = {
+        "characters": (
+            first_document.characters
+        ),
+        "chunks": (
+            first_document.chunks
+        ),
+    }
+
 
 render_sidebar(
     chat_manager=chat_manager,
@@ -138,19 +173,23 @@ st.caption(
 # DOCUMENT SECTION
 # ============================================================
 
-st.subheader("📄 Document")
+st.subheader(
+    "📄 Documents"
+)
 
 
-if current_document_name:
+if current_documents:
 
-    st.success(
-        f"Current document: **{current_document_name}**"
-    )
+    for document in current_documents:
+
+        st.success(
+            f"📄 **{document.filename}**"
+        )
 
 else:
 
     st.caption(
-        "No document is attached to this chat."
+        "No documents are attached to this chat."
     )
 
 
@@ -163,7 +202,7 @@ uploaded_file = st.file_uploader(
     type=["pdf"],
     key=f"pdf_uploader_{active_chat.chat_id}",
     help=(
-        "Upload a PDF to attach it to this conversation."
+        "Upload a PDF to add it to this conversation."
     ),
 )
 
@@ -174,63 +213,62 @@ uploaded_file = st.file_uploader(
 
 if uploaded_file is not None:
 
-    file_bytes = uploaded_file.getvalue()
+    file_bytes = (
+        uploaded_file.getvalue()
+    )
+
+    upload_directory = Path(
+        "data/uploads"
+    )
+
+    upload_directory.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
+
+    pdf_path = (
+        upload_directory
+        / uploaded_file.name
+    )
 
     # --------------------------------------------------------
-    # Generate a stable ID from the actual file contents.
+    # Save uploaded PDF.
     # --------------------------------------------------------
 
-    document_id = hashlib.sha256(
-        file_bytes
-    ).hexdigest()
+    with open(
+        pdf_path,
+        "wb",
+    ) as file:
 
+        file.write(
+            file_bytes
+        )
 
     # --------------------------------------------------------
-    # Determine whether this document is already attached
-    # to the current chat.
+    # Calculate document ID.
     # --------------------------------------------------------
 
-    document_already_attached = (
-        document_id in active_chat.document_ids
+    document_id = (
+        document_manager.generate_document_id(
+            file_bytes
+        )
+    )
+
+    # --------------------------------------------------------
+    # Check whether this document is already attached.
+    # --------------------------------------------------------
+
+    already_attached = (
+        document_id
+        in active_chat.document_ids
     )
 
 
-    # --------------------------------------------------------
-    # PROCESS ONLY IF DOCUMENT HAS NEVER BEEN PROCESSED.
-    # --------------------------------------------------------
+    # ========================================================
+    # ADD DOCUMENT
+    # ========================================================
 
-    if (
-        document_id
-        not in st.session_state.document_registry
-    ):
-
-        upload_directory = Path(
-            "data/uploads"
-        )
-
-        upload_directory.mkdir(
-            parents=True,
-            exist_ok=True,
-        )
-
-
-        pdf_path = (
-            upload_directory
-            / uploaded_file.name
-        )
-
-
-        # ----------------------------------------------------
-        # Save uploaded PDF.
-        # ----------------------------------------------------
-
-        with open(
-            pdf_path,
-            "wb",
-        ) as file:
-
-            file.write(file_bytes)
-
+    if not already_attached:
 
         try:
 
@@ -238,27 +276,36 @@ if uploaded_file is not None:
                 "Processing document..."
             ):
 
-                retriever = Retriever()
-
-                document_info = (
-                    retriever.load_document(
-                        str(pdf_path)
+                document = (
+                    document_manager.add_document(
+                        file_path=str(
+                            pdf_path
+                        ),
+                        file_bytes=file_bytes,
                     )
                 )
 
+            # ------------------------------------------------
+            # Attach document to chat.
+            # ------------------------------------------------
+
+            active_chat.document_ids.append(
+                document.document_id
+            )
 
             # ------------------------------------------------
-            # Store processed document.
+            # Do NOT clear the chat.
+            #
+            # v0.6 allows adding another document
+            # to an existing conversation.
             # ------------------------------------------------
 
-            st.session_state.document_registry[
-                document_id
-            ] = {
-                "retriever": retriever,
-                "name": uploaded_file.name,
-                "info": document_info,
-            }
+            st.success(
+                f"Added **{document.filename}** "
+                "to this conversation."
+            )
 
+            st.rerun()
 
         except Exception as error:
 
@@ -270,95 +317,13 @@ if uploaded_file is not None:
             st.stop()
 
 
-    # ========================================================
-    # ATTACH DOCUMENT TO CURRENT CHAT
-    # ========================================================
-
-    if not document_already_attached:
-
-        # ----------------------------------------------------
-        # v0.4:
-        # One document per chat.
-        #
-        # If another document was attached previously,
-        # replace it.
-        # ----------------------------------------------------
-
-        active_chat.document_ids = [
-            document_id
-        ]
-
-
-        # ----------------------------------------------------
-        # A new document means a new conversation context.
-        # ----------------------------------------------------
-
-        active_chat.clear_messages()
-
-
-        # ----------------------------------------------------
-        # Get processed document.
-        # ----------------------------------------------------
-
-        document = (
-            st.session_state.document_registry[
-                document_id
-            ]
-        )
-
-
-        current_document_id = document_id
-
-        current_retriever = document["retriever"]
-
-        current_document_name = document["name"]
-
-        current_document_info = document["info"]
-
-
-        # ----------------------------------------------------
-        # IMPORTANT:
-        #
-        # Rerun ONLY when the document was newly attached.
-        #
-        # This prevents the infinite rerun loop.
-        # ----------------------------------------------------
-
-        st.rerun()
-
-
-    # ========================================================
-    # DOCUMENT ALREADY ATTACHED
-    # ========================================================
-
-    else:
-
-        document = (
-            st.session_state.document_registry.get(
-                document_id
-            )
-        )
-
-
-        if document is not None:
-
-            current_document_id = document_id
-
-            current_retriever = document["retriever"]
-
-            current_document_name = document["name"]
-
-            current_document_info = document["info"]
-
-
 # ============================================================
 # MAIN DOCUMENT STATE
 # ============================================================
 
-if current_retriever is None:
+if not current_retrievers:
 
     render_empty_state()
-
 
 else:
 
@@ -390,12 +355,12 @@ else:
         first_user_message = next(
             (
                 message
-                for message in active_chat.messages
+                for message
+                in active_chat.messages
                 if message.role == "user"
             ),
             None,
         )
-
 
         if first_user_message:
 
@@ -403,14 +368,12 @@ else:
                 first_user_message.content
             )
 
-
             if len(title) > 40:
 
                 title = (
                     title[:40]
                     + "..."
                 )
-
 
             active_chat.title = title
 
@@ -441,7 +404,7 @@ else:
 
     render_chat_input(
         chat_manager=chat_manager,
-        retriever=current_retriever,
+        retrievers=current_retrievers,
         ask_nemotron=ask_nemotron,
     )
 
@@ -453,5 +416,5 @@ else:
 st.divider()
 
 st.caption(
-    "NeMoDoc v0.4 • Conversational Document Intelligence"
+    "NeMoDoc v0.6 • Multi-Document Conversational Intelligence"
 )

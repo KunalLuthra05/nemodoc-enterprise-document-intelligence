@@ -67,7 +67,9 @@ class ChatManager:
             self.active_chat_id
         )
 
-    def get_active_history(self) -> ChatHistory | None:
+    def get_active_history(
+        self
+    ) -> ChatHistory | None:
         """
         Return a ChatHistory object for the
         currently active conversation.
