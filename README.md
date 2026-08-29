@@ -149,10 +149,6 @@ The application communicates with the NVIDIA API through an OpenAI-compatible in
 
 nvidia/nemotron-3-super-120b-a12b
 
-### API Endpoint
-
-https://integrate.api.nvidia.com/v1
-
 Nemotron is responsible for understanding the retrieved context and generating the final response.
 
 The architecture therefore separates the two major responsibilities:
