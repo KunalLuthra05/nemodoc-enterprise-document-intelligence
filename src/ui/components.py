@@ -6,42 +6,38 @@ def render_document_card(
     document_info: dict | None,
 ) -> None:
     """
-    Render the currently loaded document.
+    Render the currently loaded document in the sidebar.
     """
 
-    st.markdown("### 📄 Current Document")
+    st.markdown("### 📄 Document")
 
     if not document_name:
-
-        st.caption(
-            "No document uploaded."
-        )
-
+        st.caption("No document uploaded.")
         return
 
-    st.markdown(
-        f"**{document_name}**"
-    )
+    characters = 0
+    chunks = 0
 
     if document_info:
+        characters = document_info.get("characters", 0)
+        chunks = document_info.get("chunks", 0)
 
-        col1, col2 = st.columns(2)
+    st.html(
+        f"""
+        <div class="nm-sidebar-document">
 
-        with col1:
+            <div class="nm-sidebar-document-name">
+                📄 {document_name}
+            </div>
 
-            st.caption("Characters")
+            <div class="nm-sidebar-document-meta">
+                {characters:,} characters&nbsp;&nbsp;•&nbsp;&nbsp;
+                {chunks} chunks
+            </div>
 
-            st.write(
-                f"{document_info['characters']:,}"
-            )
-
-        with col2:
-
-            st.caption("Chunks")
-
-            st.write(
-                str(document_info["chunks"])
-            )
+        </div>
+        """
+    )
 
 
 def render_empty_state() -> None:
@@ -49,19 +45,25 @@ def render_empty_state() -> None:
     Render the initial NeMoDoc welcome screen.
     """
 
-    st.write("")
+    st.html(
+        """
+        <div class="nm-empty">
 
-    st.markdown(
-        "# 📄 NeMoDoc"
-    )
+            <div class="nm-empty-icon">
+                📄
+            </div>
 
-    st.markdown(
-        "### Document Intelligence"
-    )
+            <div class="nm-empty-title">
+                Ask your documents anything
+            </div>
 
-    st.write(
-        "Upload a PDF and start a conversation "
-        "with your document."
+            <div class="nm-empty-subtitle">
+                Upload a PDF and have a grounded conversation
+                with its contents using NeMoDoc and NVIDIA Nemotron.
+            </div>
+
+        </div>
+        """
     )
 
     st.write("")
@@ -69,62 +71,192 @@ def render_empty_state() -> None:
     col1, col2, col3 = st.columns(3)
 
     with col1:
+        st.html(
+            """
+            <div class="nm-suggestion">
 
-        st.info(
-            "**📚 Understand**\n\n"
-            "Ask questions about your documents."
+                <div class="nm-suggestion-icon">
+                    📚
+                </div>
+
+                <strong>
+                    Understand
+                </strong>
+
+                <span>
+                    Ask questions about your document.
+                </span>
+
+            </div>
+            """
         )
 
     with col2:
+        st.html(
+            """
+            <div class="nm-suggestion">
 
-        st.info(
-            "**🔎 Retrieve**\n\n"
-            "Find the most relevant information."
+                <div class="nm-suggestion-icon">
+                    🔎
+                </div>
+
+                <strong>
+                    Retrieve
+                </strong>
+
+                <span>
+                    Find relevant information instantly.
+                </span>
+
+            </div>
+            """
         )
 
     with col3:
+        st.html(
+            """
+            <div class="nm-suggestion">
 
-        st.info(
-            "**🤖 Ask Nemotron**\n\n"
-            "Get grounded answers using NVIDIA Nemotron."
+                <div class="nm-suggestion-icon">
+                    🤖
+                </div>
+
+                <strong>
+                    Ask Nemotron
+                </strong>
+
+                <span>
+                    Generate answers grounded in your documents.
+                </span>
+
+            </div>
+            """
         )
+
+
+def render_document_header(
+    document_name: str | None,
+    document_info: dict | None,
+) -> None:
+    """
+    Render the active document header above the conversation.
+    """
+
+    if not document_name:
+        return
+
+    characters = 0
+    chunks = 0
+
+    if document_info:
+        characters = document_info.get("characters", 0)
+        chunks = document_info.get("chunks", 0)
+
+    st.html(
+        f"""
+        <div class="nm-document-header">
+
+            <div class="nm-document-main">
+
+                <div class="nm-document-title">
+                    📄 {document_name}
+                </div>
+
+                <div class="nm-document-meta">
+                    {characters:,} characters&nbsp;&nbsp;•&nbsp;&nbsp;
+                    {chunks} chunks
+                </div>
+
+            </div>
+
+            <div class="nm-status">
+                <span class="nm-status-dot"></span>
+                Ready
+            </div>
+
+        </div>
+        """
+    )
 
 
 def render_message_sources(
     sources: list[dict],
 ) -> None:
     """
-    Render retrieved document chunks.
+    Render retrieved document chunks as compact source cards.
     """
 
     if not sources:
         return
 
-    with st.expander(
-        "🔎 View retrieved document sources"
+    st.html(
+        f"""
+        <div class="nm-sources">
+
+            <div class="nm-sources-title">
+                🔎 Sources · {len(sources)}
+            </div>
+
+        </div>
+        """
+    )
+
+    for index, result in enumerate(
+        sources,
+        start=1,
     ):
 
-        for index, result in enumerate(
-            sources,
-            start=1,
-        ):
+        score = float(
+            result.get("score", 0.0)
+        )
 
-            st.markdown(
-                f"**Source {index}**"
+        chunk = str(
+            result.get("chunk", "")
+        )
+
+        document_id = result.get(
+            "document_id"
+        )
+
+        if document_id:
+            source_label = (
+                f"Document · "
+                f"{str(document_id)[:10]}..."
+            )
+        else:
+            source_label = f"Source {index}"
+
+        preview = chunk.strip()
+
+        if len(preview) > 280:
+            preview = (
+                preview[:280].rstrip()
+                + "..."
             )
 
-            st.caption(
-                f"Similarity score: "
-                f"{result['score']:.4f}"
-            )
+        st.html(
+            f"""
+            <div class="nm-source-card">
 
-            st.write(
-                result["chunk"]
-            )
+                <div class="nm-source-header">
 
-            if index < len(sources):
+                    <div class="nm-source-name">
+                        📄 {source_label}
+                    </div>
 
-                st.divider()
+                    <div class="nm-source-score">
+                        Similarity {score:.4f}
+                    </div>
+
+                </div>
+
+                <div class="nm-source-text">
+                    {preview}
+                </div>
+
+            </div>
+            """
+        )
 
 
 def render_message(
@@ -136,35 +268,24 @@ def render_message(
     Render a single conversation message.
     """
 
-    with st.chat_message(role):
+    if role == "user":
 
-        st.markdown(content)
-
-        if (
-            role == "assistant"
-            and sources
+        with st.chat_message(
+            "user",
+            avatar="👤",
         ):
-
-            render_message_sources(
-                sources
-            )
-
-
-def render_document_status(
-    document_name: str | None,
-) -> None:
-    """
-    Render a compact document status indicator.
-    """
-
-    if document_name:
-
-        st.caption(
-            f"📄 {document_name}"
-        )
+            st.markdown(content)
 
     else:
 
-        st.caption(
-            "📄 No document loaded"
-        )
+        with st.chat_message(
+            "assistant",
+            avatar="🤖",
+        ):
+
+            st.markdown(content)
+
+            if sources:
+                render_message_sources(
+                    sources
+                )

@@ -8,15 +8,15 @@ from .models import Document
 
 class DocumentManager:
     """
-    Manages processed NeMoDoc documents.
+    Manages NeMoDoc documents independently from chats.
 
     Responsibilities:
 
     - Generate stable document IDs
-    - Store document metadata
-    - Process PDFs only once
-    - Reuse already processed documents
-    - Keep document handling independent from chats
+    - Process PDFs
+    - Persist vector stores
+    - Reuse previously processed documents
+    - Provide retrievers for documents
     """
 
     def __init__(
@@ -25,11 +25,6 @@ class DocumentManager:
     ):
         """
         Initialize the document manager.
-
-        Args:
-            storage_directory:
-                Directory where document metadata and
-                processed document data will eventually live.
         """
 
         self.storage_directory = Path(
@@ -41,8 +36,10 @@ class DocumentManager:
             exist_ok=True,
         )
 
+        # Documents currently known to this manager.
         self.documents: dict[str, Document] = {}
 
+        # Active retrievers in memory.
         self.retrievers: dict[str, Retriever] = {}
 
     # ========================================================
@@ -54,10 +51,7 @@ class DocumentManager:
         file_bytes: bytes,
     ) -> str:
         """
-        Generate a stable document ID from file contents.
-
-        The same PDF produces the same ID even when its
-        filename changes.
+        Generate a stable ID from document contents.
         """
 
         return hashlib.sha256(
@@ -65,7 +59,49 @@ class DocumentManager:
         ).hexdigest()
 
     # ========================================================
-    # DOCUMENT PROCESSING
+    # STORAGE PATH
+    # ========================================================
+
+    def get_storage_path(
+        self,
+        document_id: str,
+    ) -> Path:
+        """
+        Return the persistent storage directory
+        for a document.
+        """
+
+        return (
+            self.storage_directory
+            / document_id
+        )
+
+    # ========================================================
+    # CHECK PERSISTENCE
+    # ========================================================
+
+    def is_persisted(
+        self,
+        document_id: str,
+    ) -> bool:
+        """
+        Check whether a persisted vector store exists.
+        """
+
+        storage_path = (
+            self.get_storage_path(
+                document_id
+            )
+        )
+
+        return (
+            (storage_path / "index.faiss").exists()
+            and
+            (storage_path / "chunks.json").exists()
+        )
+
+    # ========================================================
+    # ADD / LOAD DOCUMENT
     # ========================================================
 
     def add_document(
@@ -74,23 +110,18 @@ class DocumentManager:
         file_bytes: bytes | None = None,
     ) -> Document:
         """
-        Add and process a document.
+        Add a document to NeMoDoc.
 
-        If the exact same document was already processed,
-        the existing document is returned instead.
+        If the document was already processed and its
+        vector store exists on disk, reuse it.
 
-        Args:
-            file_path:
-                Path to the PDF file.
-
-            file_bytes:
-                Optional raw PDF bytes.
-
-        Returns:
-            Document metadata object.
+        Otherwise process the PDF and persist the
+        resulting vector store.
         """
 
-        path = Path(file_path)
+        path = Path(
+            file_path
+        )
 
         if not path.exists():
 
@@ -99,7 +130,7 @@ class DocumentManager:
             )
 
         # ----------------------------------------------------
-        # Read bytes if they were not supplied.
+        # Read file bytes if not supplied.
         # ----------------------------------------------------
 
         if file_bytes is None:
@@ -116,9 +147,15 @@ class DocumentManager:
             )
         )
 
-        # ----------------------------------------------------
-        # Reuse already processed document.
-        # ----------------------------------------------------
+        storage_path = (
+            self.get_storage_path(
+                document_id
+            )
+        )
+
+        # ====================================================
+        # CASE 1 — ALREADY LOADED IN MEMORY
+        # ====================================================
 
         if document_id in self.documents:
 
@@ -126,9 +163,71 @@ class DocumentManager:
                 document_id
             ]
 
-        # ----------------------------------------------------
-        # Process document.
-        # ----------------------------------------------------
+        # ====================================================
+        # CASE 2 — PERSISTED ON DISK
+        # ====================================================
+
+        if self.is_persisted(
+            document_id
+        ):
+
+            print(
+                f"\nLoading existing document: "
+                f"{path.name}"
+            )
+
+            retriever = (
+                Retriever.from_vector_store(
+                    str(storage_path)
+                )
+            )
+
+            # ------------------------------------------------
+            # Create metadata from persisted data.
+            # ------------------------------------------------
+
+            chunks = (
+                retriever.vector_store.chunks
+            )
+
+            characters = 0
+
+            if chunks:
+
+                characters = sum(
+                    len(chunk)
+                    for chunk in chunks
+                )
+
+            document = Document(
+                document_id=document_id,
+                filename=path.name,
+                file_hash=document_id,
+                storage_path=str(
+                    storage_path
+                ),
+                characters=characters,
+                chunks=len(chunks),
+            )
+
+            self.documents[
+                document_id
+            ] = document
+
+            self.retrievers[
+                document_id
+            ] = retriever
+
+            return document
+
+        # ====================================================
+        # CASE 3 — NEW DOCUMENT
+        # ====================================================
+
+        print(
+            f"\nProcessing new document: "
+            f"{path.name}"
+        )
 
         retriever = Retriever()
 
@@ -139,9 +238,7 @@ class DocumentManager:
         )
 
         # ----------------------------------------------------
-        # Store retriever in memory.
-        #
-        # Persistent FAISS storage will be added next.
+        # Store in memory.
         # ----------------------------------------------------
 
         self.retrievers[
@@ -149,14 +246,16 @@ class DocumentManager:
         ] = retriever
 
         # ----------------------------------------------------
-        # Create document metadata.
+        # Create metadata.
         # ----------------------------------------------------
 
         document = Document(
             document_id=document_id,
             filename=path.name,
             file_hash=document_id,
-            storage_path=str(path),
+            storage_path=str(
+                storage_path
+            ),
             characters=document_info[
                 "characters"
             ],
@@ -172,7 +271,7 @@ class DocumentManager:
         return document
 
     # ========================================================
-    # DOCUMENT RETRIEVAL
+    # GET DOCUMENT
     # ========================================================
 
     def get_document(
@@ -180,42 +279,89 @@ class DocumentManager:
         document_id: str,
     ) -> Document | None:
         """
-        Return document metadata by ID.
+        Return document metadata.
         """
 
         return self.documents.get(
             document_id
         )
 
+    # ========================================================
+    # GET RETRIEVER
+    # ========================================================
+
     def get_retriever(
         self,
         document_id: str,
     ) -> Retriever | None:
         """
-        Return the retriever associated with a document.
+        Return the retriever for a document.
+
+        If it is already in memory, return it directly.
+
+        If it exists on disk, load it automatically.
         """
 
-        return self.retrievers.get(
-            document_id
+        # ----------------------------------------------------
+        # In-memory retriever.
+        # ----------------------------------------------------
+
+        if document_id in self.retrievers:
+
+            return self.retrievers[
+                document_id
+            ]
+
+        # ----------------------------------------------------
+        # Persistent retriever.
+        # ----------------------------------------------------
+
+        storage_path = (
+            self.get_storage_path(
+                document_id
+            )
         )
 
+        if not self.is_persisted(
+            document_id
+        ):
+
+            return None
+
+        retriever = (
+            Retriever.from_vector_store(
+                str(storage_path)
+            )
+        )
+
+        self.retrievers[
+            document_id
+        ] = retriever
+
+        return retriever
+
     # ========================================================
-    # DOCUMENT LIST
+    # LIST DOCUMENTS
     # ========================================================
 
-    def list_documents(self) -> list[Document]:
+    def list_documents(
+        self,
+    ) -> list[Document]:
         """
-        Return all managed documents.
+        Return documents currently registered
+        in memory.
         """
 
         return sorted(
             self.documents.values(),
-            key=lambda document: document.updated_at,
+            key=lambda document: (
+                document.updated_at
+            ),
             reverse=True,
         )
 
     # ========================================================
-    # DOCUMENT CHECK
+    # DOCUMENT EXISTS
     # ========================================================
 
     def has_document(
@@ -223,10 +369,17 @@ class DocumentManager:
         document_id: str,
     ) -> bool:
         """
-        Check whether a document is already managed.
+        Check whether a document exists either
+        in memory or on disk.
         """
 
-        return document_id in self.documents
+        return (
+            document_id in self.documents
+            or
+            self.is_persisted(
+                document_id
+            )
+        )
 
     # ========================================================
     # DOCUMENT COUNT
@@ -234,7 +387,8 @@ class DocumentManager:
 
     def __len__(self) -> int:
         """
-        Return the number of managed documents.
+        Return the number of currently registered
+        documents.
         """
 
         return len(

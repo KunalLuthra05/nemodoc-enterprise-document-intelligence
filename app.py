@@ -2,20 +2,20 @@ from pathlib import Path
 
 import streamlit as st
 
-from src.llm import ask_nemotron
-
 from src.chat.manager import ChatManager
-
 from src.documents.manager import DocumentManager
 
 from src.ui.styles import apply_neomodoc_styles
 from src.ui.sidebar import render_sidebar
+
 from src.ui.chat import (
     render_chat_history,
     render_chat_input,
 )
+
 from src.ui.components import (
     render_empty_state,
+    render_document_header,
 )
 
 
@@ -120,13 +120,11 @@ if active_chat is not None:
 
 
 # ============================================================
-# SIDEBAR
+# SIDEBAR DOCUMENT INFORMATION
 # ============================================================
 
-# v0.6 temporarily continues using the existing
-# sidebar interface.
-
 current_document_name = None
+
 current_document_info = None
 
 
@@ -141,14 +139,21 @@ if current_documents:
     )
 
     current_document_info = {
+
         "characters": (
             first_document.characters
         ),
+
         "chunks": (
             first_document.chunks
         ),
+
     }
 
+
+# ============================================================
+# SIDEBAR
+# ============================================================
 
 render_sidebar(
     chat_manager=chat_manager,
@@ -161,7 +166,9 @@ render_sidebar(
 # MAIN HEADER
 # ============================================================
 
-st.title("💬 NeMoDoc")
+st.title(
+    "💬 NeMoDoc"
+)
 
 st.caption(
     "Conversational Document Intelligence powered by "
@@ -182,8 +189,16 @@ if current_documents:
 
     for document in current_documents:
 
-        st.success(
-            f"📄 **{document.filename}**"
+        render_document_header(
+            document_name=document.filename,
+            document_info={
+                "characters": (
+                    document.characters
+                ),
+                "chunks": (
+                    document.chunks
+                ),
+            },
         )
 
 else:
@@ -200,9 +215,13 @@ else:
 uploaded_file = st.file_uploader(
     "Upload a PDF document",
     type=["pdf"],
-    key=f"pdf_uploader_{active_chat.chat_id}",
+    key=(
+        f"pdf_uploader_"
+        f"{active_chat.chat_id}"
+    ),
     help=(
-        "Upload a PDF to add it to this conversation."
+        "Upload a PDF to add it "
+        "to this conversation."
     ),
 )
 
@@ -217,6 +236,10 @@ if uploaded_file is not None:
         uploaded_file.getvalue()
     )
 
+    # --------------------------------------------------------
+    # Upload directory
+    # --------------------------------------------------------
+
     upload_directory = Path(
         "data/uploads"
     )
@@ -226,14 +249,14 @@ if uploaded_file is not None:
         exist_ok=True,
     )
 
+    # --------------------------------------------------------
+    # Save PDF
+    # --------------------------------------------------------
+
     pdf_path = (
         upload_directory
         / uploaded_file.name
     )
-
-    # --------------------------------------------------------
-    # Save uploaded PDF.
-    # --------------------------------------------------------
 
     with open(
         pdf_path,
@@ -245,7 +268,7 @@ if uploaded_file is not None:
         )
 
     # --------------------------------------------------------
-    # Calculate document ID.
+    # Generate document ID
     # --------------------------------------------------------
 
     document_id = (
@@ -255,7 +278,7 @@ if uploaded_file is not None:
     )
 
     # --------------------------------------------------------
-    # Check whether this document is already attached.
+    # Check whether already attached
     # --------------------------------------------------------
 
     already_attached = (
@@ -263,9 +286,8 @@ if uploaded_file is not None:
         in active_chat.document_ids
     )
 
-
     # ========================================================
-    # ADD DOCUMENT
+    # PROCESS NEW DOCUMENT
     # ========================================================
 
     if not already_attached:
@@ -286,7 +308,7 @@ if uploaded_file is not None:
                 )
 
             # ------------------------------------------------
-            # Attach document to chat.
+            # Attach to current conversation
             # ------------------------------------------------
 
             active_chat.document_ids.append(
@@ -294,10 +316,13 @@ if uploaded_file is not None:
             )
 
             # ------------------------------------------------
-            # Do NOT clear the chat.
+            # IMPORTANT:
             #
-            # v0.6 allows adding another document
-            # to an existing conversation.
+            # Uploading a PDF does NOT automatically
+            # summarize, analyze, or generate an
+            # executive summary.
+            #
+            # The user chooses the action manually.
             # ------------------------------------------------
 
             st.success(
@@ -310,7 +335,7 @@ if uploaded_file is not None:
         except Exception as error:
 
             st.error(
-                f"Failed to process the document: "
+                "Failed to process the document: "
                 f"{error}"
             )
 
@@ -325,16 +350,16 @@ if not current_retrievers:
 
     render_empty_state()
 
+
 else:
 
     # ========================================================
-    # CURRENT CHAT
+    # REFRESH ACTIVE CHAT
     # ========================================================
 
     active_chat = (
         chat_manager.get_active_chat()
     )
-
 
     if active_chat is None:
 
@@ -399,13 +424,24 @@ else:
 
 
     # ========================================================
-    # CHAT INPUT
+    # CHAT INPUT + DOCUMENT ACTIONS
+    # ========================================================
+    #
+    # chat.py renders:
+    #
+    #   📄 Summarize
+    #   🔎 Analyze
+    #   📋 Executive Summary
+    #
+    # followed by the normal chat input.
+    #
+    # The action-button row stays in normal document flow
+    # so generated answers are never covered by it.
     # ========================================================
 
     render_chat_input(
         chat_manager=chat_manager,
         retrievers=current_retrievers,
-        ask_nemotron=ask_nemotron,
     )
 
 
@@ -416,5 +452,5 @@ else:
 st.divider()
 
 st.caption(
-    "NeMoDoc v0.6 • Multi-Document Conversational Intelligence"
+    "NeMoDoc v1.0 • Multi-Document Conversational Intelligence"
 )

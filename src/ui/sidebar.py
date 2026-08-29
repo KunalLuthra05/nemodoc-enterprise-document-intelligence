@@ -19,20 +19,28 @@ def render_sidebar(
         # BRAND
         # ====================================================
 
-        st.title("📄 NeMoDoc")
+        st.html(
+            """
+            <div class="nm-brand">
 
-        st.caption(
-            "Document Intelligence"
+                <div class="nm-brand-title">
+                    📄 NeMoDoc
+                </div>
+
+                <div class="nm-brand-subtitle">
+                    Document Intelligence
+                </div>
+
+            </div>
+            """
         )
-
-        st.divider()
 
         # ====================================================
         # NEW CHAT
         # ====================================================
 
         if st.button(
-            "➕ New Chat",
+            "＋  New Chat",
             use_container_width=True,
         ):
 
@@ -40,11 +48,19 @@ def render_sidebar(
 
             st.rerun()
 
+        st.divider()
+
         # ====================================================
-        # CHAT HISTORY
+        # CONVERSATIONS
         # ====================================================
 
-        st.markdown("### 💬 Chats")
+        st.html(
+            """
+            <div class="nm-sidebar-section-title">
+                Conversations
+            </div>
+            """
+        )
 
         chats = chat_manager.list_chats()
 
@@ -86,23 +102,13 @@ def render_sidebar(
                             first_user_message.content[:32]
                         )
 
-                        if len(
-                            first_user_message.content
-                        ) > 32:
-
+                        if len(title) > 32:
                             title += "..."
 
                 if is_active:
-
-                    button_label = (
-                        f"● {title}"
-                    )
-
+                    button_label = f"●  {title}"
                 else:
-
-                    button_label = (
-                        f"  {title}"
-                    )
+                    button_label = f"   {title}"
 
                 if st.button(
                     button_label,
@@ -119,7 +125,7 @@ def render_sidebar(
         st.divider()
 
         # ====================================================
-        # DOCUMENT
+        # CURRENT DOCUMENT
         # ====================================================
 
         render_document_card(
@@ -141,17 +147,27 @@ def render_sidebar(
 
             if active_chat.messages:
 
+                st.html(
+                    """
+                    <div class="nm-sidebar-section-title">
+                        Chat Actions
+                    </div>
+                    """
+                )
+
                 if st.button(
-                    "🗑️ Clear Chat",
+                    "🗑️  Clear Chat",
                     use_container_width=True,
                 ):
 
-                    chat_manager.clear_active_chat()
+                    active_chat.clear_messages()
 
                     st.rerun()
 
+            if len(chats) > 1:
+
                 if st.button(
-                    "🗑️ Delete Chat",
+                    "🗑️  Delete Chat",
                     use_container_width=True,
                 ):
 
@@ -165,12 +181,18 @@ def render_sidebar(
         # FOOTER
         # ====================================================
 
-        st.divider()
+        st.html(
+            """
+            <div class="nm-sidebar-footer">
 
-        st.caption(
-            "NeMoDoc v0.4"
-        )
+                <div class="nm-sidebar-version">
+                    NeMoDoc v1.0
+                </div>
 
-        st.caption(
-            "RAG • NVIDIA Nemotron"
+                <div class="nm-sidebar-tech">
+                    RAG · NVIDIA Nemotron
+                </div>
+
+            </div>
+            """
         )
